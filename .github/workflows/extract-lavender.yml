@@ -1,1 +1,92 @@
+name: Extract Lavender 2.2.00 UI to TXT
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extract-lavender:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install apktool
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y openjdk-17-jdk unzip curl python3
+          mkdir -p tools_bin
+          gh release download --repo iBotPeaches/Apktool --pattern "apktool_*.jar" --dir tools_bin
+          mv tools_bin/apktool_*.jar tools_bin/apktool.jar
+
+      - name: Download Lavender v2.2.00 APK and decode
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p orig_apk
+          gh release download 2200-Lavender_2.2.00 --repo Xposed-Modules-Repo/com.tlsu.opluscamerapro --pattern "*.apk" --dir orig_apk
+          APK_FILE=$(ls orig_apk/*.apk | head -n 1)
+          echo "Downloaded: $APK_FILE"
+          java -jar tools_bin/apktool.jar d -f "$APK_FILE" -o apk_dec
+
+      - name: Extract all UI strings (Chinese & English) to ui_strings.txt
+        run: |
+          python3 - << 'EOF'
+          import glob, os, re, xml.etree.ElementTree as ET
+
+          out = []
+
+          # 1. strings.xml (all values folders)
+          for sfile in sorted(glob.glob("apk_dec/res/values*/strings.xml")):
+              out.append(f"=== {sfile} ===")
+              for el in ET.parse(sfile).getroot():
+                  name = el.attrib.get("name", "")
+                  if name.startswith(("abc_", "m3_", "material_", "androidx_", "common_google_")):
+                      continue
+                  if el.tag == "string" and el.text:
+                      out.append(f"{name} = {el.text}")
+                  elif el.tag == "string-array":
+                      items = [i.text or "" for i in el.findall("item")]
+                      out.append(f"{name} [array] = {' | '.join(items)}")
+
+          # 2. Layout XML files
+          out.append("\n=== LAYOUT XML ===")
+          for xf in sorted(glob.glob("apk_dec/res/layout*/*.xml")):
+              with open(xf, "r", encoding="utf-8", errors="ignore") as f:
+                  for m in re.finditer(r'android:(?:text|hint)="([^"@][^"]+)"', f.read()):
+                      out.append(m.group(1))
+
+          # 3. Smali strings inside com/tlsu/opluscamerapro (ignoring libraries)
+          out.append("\n=== SMALI APP STRINGS ===")
+          seen = set()
+          for sf in sorted(glob.glob("apk_dec/smali*/com/tlsu/**/*.smali", recursive=True)):
+              with open(sf, "r", encoding="utf-8", errors="ignore") as f:
+                  for m in re.finditer(r'const-string [vp]\d+, "([^"\\\n]{2,180})"', f.read()):
+                      raw = m.group(1)
+                      try:
+                          decoded = raw.encode("utf-8").decode("unicode_escape")
+                      except Exception:
+                          decoded = raw
+                      decoded = decoded.strip()
+                      if decoded in seen or len(decoded) < 2:
+                          continue
+                      # Keep strings containing Chinese characters OR readable English UI labels
+                      has_cjk = bool(re.search(r'[\u4e00-\u9fff]', decoded))
+                      is_en_ui = bool(re.search(r'[A-Za-z]{2,}', decoded)) and not any(
+                          x in decoded for x in ("android.", "com.", "oplus.", "oppo.", "Lcom/", "Ljava/", "SELECT ", "://", "_", "/")
+                      )
+                      if has_cjk or is_en_ui:
+                          seen.add(decoded)
+                          out.append(decoded)
+
+          with open("ui_strings.txt", "w", encoding="utf-8") as f:
+              f.write("\n".join(out))
+          print("Total extracted lines:", len(out))
+          EOF
+
+      - name: Upload ui_strings.txt
+        uses: actions/upload-artifact@v4
+        with:
+          name: lavender-2.2.00-ui-strings
+          path: ui_strings.txt
 
