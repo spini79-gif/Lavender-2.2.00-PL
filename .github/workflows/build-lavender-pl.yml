@@ -1,4 +1,4 @@
-name: Build Lavender 2.2.00 PL
+name: Extract OPCameraPro 3.1.22 UI to TXT
 
 on:
   workflow_dispatch:
@@ -7,296 +7,77 @@ permissions:
   contents: read
 
 jobs:
-  build-lavender-pl:
+  extract-3122:
     runs-on: ubuntu-latest
     steps:
-      - name: Install apktool and apksigner
+      - name: Install apktool
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          sudo apt-get update && sudo apt-get install -y openjdk-17-jdk zip unzip curl python3 android-sdk-build-tools
+          sudo apt-get update && sudo apt-get install -y openjdk-17-jdk unzip curl python3
           mkdir -p tools_bin
           gh release download --repo iBotPeaches/Apktool --pattern "apktool_*.jar" --dir tools_bin
           mv tools_bin/apktool_*.jar tools_bin/apktool.jar
 
-      - name: Download Lavender v2.2.00 APK and decode
+      - name: Download OPCameraPro v3.1.22 APK and decode
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p orig_apk
-          gh release download 2200-Lavender_2.2.00 --repo Xposed-Modules-Repo/com.tlsu.opluscamerapro --pattern "*.apk" --dir orig_apk
+          gh release download 3122-3.1.22 --repo Xposed-Modules-Repo/com.tlsu.opluscamerapro --pattern "*.apk" --dir orig_apk
           APK_FILE=$(ls orig_apk/*.apk | head -n 1)
+          echo "Downloaded: $APK_FILE"
           java -jar tools_bin/apktool.jar d -f "$APK_FILE" -o apk_dec
 
-      - name: Inject full Polish strings.xml
+      - name: Extract clean UI strings (EN + ZH only) to ui_strings.txt
         run: |
           python3 - << 'EOF'
-          import os, xml.etree.ElementTree as ET
+          import glob, os, re, xml.etree.ElementTree as ET
 
-          pl_strings = {
-              "about": "O module",
-              "about_description": "Wyświetl informacje o module i autorze",
-              "about_dialog_author": "Autor: TimelessU",
-              "about_dialog_description": "OPCameraPro – rozszerzenie funkcji aparatu dla ColorOS / realmeUI.\nModuł jest całkowicie darmowy, nie daj się oszukać.",
-              "about_dialog_title": "O module",
-              "about_dialog_version": "Wersja: Lavender 2.2.00",
-              "app_name": "OPCameraPro",
-              "author_label": "Autor",
-              "camera_and_gallery_restarted": "Aparat i galeria zostały uruchomione ponownie",
-              "camera_setiings_live_photo_mastermode_desc": "Włącza zdjęcia Live Photo w trybie Master.\nUwaga: wymaga aplikacji Aparat w wersji 5.0.46+ oraz zainstalowanego modułu dodatkowego z gałęzi masterOlive. Po instalacji tego modułu pozostaw tę opcję włączoną, w przeciwnym razie wystąpią błędy!",
-              "camera_setiings_live_photo_mastermode_title": "Live Photo w trybie Master",
-              "camera_settings_1080p_120fps_video_desc": "Włącza nagrywanie wideo w rozdzielczości 1080p przy 120 kl./s",
-              "camera_settings_1080p_120fps_video_title": "Wideo 1080p 120 kl./s",
-              "camera_settings_10bit_photo_desc": "Włącza wykonywanie zdjęć 10-bitowych",
-              "camera_settings_10bit_photo_title": "Zdjęcia 10-bitowe",
-              "camera_settings_25mp_desc": "Włącza rozdzielczość 25 MP Turbo RAW Enhance",
-              "camera_settings_25mp_title": "Zdjęcia 25 MP",
-              "camera_settings_4k_120fps_video_desc": "Włącza nagrywanie wideo w rozdzielczości 4K przy 120 kl./s",
-              "camera_settings_4k_120fps_video_title": "Wideo 4K 120 kl./s",
-              "camera_settings_720p_60fps_desc": "Włącza nagrywanie wideo w rozdzielczości 720p przy 60 kl./s",
-              "camera_settings_720p_60fps_title": "Wideo 720p 60 kl./s",
-              "camera_settings_ai_hd_switch_desc": "Włącza wspomagany przez AI algorytm superwyraźnego teleobiektywu",
-              "camera_settings_ai_hd_switch_title": "Algorytm superwyraźnego teleobiektywu AI",
-              "camera_settings_category_advanced": "Ustawienia zdjęć",
-              "camera_settings_category_dolby": "Ustawienia wideo Dolby",
-              "camera_settings_category_filter": "Ustawienia filtrów",
-              "camera_settings_category_hasselblad": "Ustawienia Hasselblad",
-              "camera_settings_category_heif_hdr": "Ustawienia różne",
-              "camera_settings_category_macro": "Ustawienia makro",
-              "camera_settings_category_master": "Ustawienia trybu Master",
-              "camera_settings_category_other": "Ustawienia Live Photo",
-              "camera_settings_category_portrait": "Ustawienia trybu portretowego",
-              "camera_settings_category_video": "Ustawienia wideo",
-              "camera_settings_desert_filter_desc": "Włącza serię filtrów Pustynnych (Desert)",
-              "camera_settings_desert_filter_title": "Filtry Pustynne (Desert)",
-              "camera_settings_dolby_video_120fps_desc": "Włącza nagrywanie wideo Dolby Vision w 120 kl./s",
-              "camera_settings_dolby_video_120fps_title": "Wideo Dolby Vision 120 kl./s",
-              "camera_settings_dolby_video_60fps_desc": "Obsługa nagrywania wideo Dolby Vision HDR w 60 kl./s",
-              "camera_settings_dolby_video_60fps_title": "Wideo Dolby Vision 60 kl./s",
-              "camera_settings_dolby_video_desc": "Włącza funkcję nagrywania wideo Dolby Vision HDR",
-              "camera_settings_dolby_video_sat_desc": "Obsługa nagrywania wideo Dolby Vision HDR teleobiektywem",
-              "camera_settings_dolby_video_sat_title": "Wideo Dolby z teleobiektywu",
-              "camera_settings_dolby_video_title": "Obsługa wideo Dolby",
-              "camera_settings_enable_ai_scene_preset": "Inteligentne sceny AI",
-              "camera_settings_enable_ai_scene_preset_desc": "Po włączeniu pozwala przełączać trzy inteligentne sceny: występ na scenie, sylwetka o zachodzie słońca oraz fajerwerki",
-              "camera_settings_enable_front_4k_video": "Przednie wideo 4K",
-              "camera_settings_enable_front_4k_video_desc": "Obsługa nagrywania wideo 4K przednim aparatem",
-              "camera_settings_front_camera_zoom_desc": "Włącza funkcję zoomu w przednim aparacie",
-              "camera_settings_front_camera_zoom_title": "Zoom przedniego aparatu",
-              "camera_settings_front_dolby_video_desc": "Obsługa nagrywania wideo Dolby Vision HDR przednim aparatem",
-              "camera_settings_front_dolby_video_title": "Przednie wideo Dolby",
-              "camera_settings_global_ev_desc": "Włącza globalną regulację kompensacji ekspozycji (EV)",
-              "camera_settings_global_ev_title": "Regulacja ekspozycji EV",
-              "camera_settings_grand_tour_filter_desc": "Włącza serię filtrów Grand Tour",
-              "camera_settings_grand_tour_filter_title": "Filtry Grand Tour",
-              "camera_settings_hasselblad_watermark_desc": "Włącza własny znak wodny Hasselblad",
-              "camera_settings_hasselblad_watermark_title": "Własny znak wodny Hasselblad",
-              "camera_settings_heif_blur_edit_desc": "Obsługa edycji rozmycia tła w Galerii dla zdjęć HEIF",
-              "camera_settings_heif_blur_edit_title": "Edycja rozmycia tła w trybie HEIF",
-              "camera_settings_iso_extension_desc": "Odblokowuje zakres ISO w trybie profesjonalnym do 12800 (góra) i 50 (dół). Uwaga: dane EXIF w Galerii nadal mogą pokazywać standardową wartość.",
-              "camera_settings_iso_extension_title": "Rozszerzony zakres ISO (50–12800)",
-              "camera_settings_jiang_wen_filter_desc": "Włącza efekty filtrów Jiang Wen",
-              "camera_settings_jiang_wen_filter_title": "Filtry Jiang Wen",
-              "camera_settings_jzk_movie_filter_desc": "Włącza filtry filmowe Jia Zhangke",
-              "camera_settings_jzk_movie_filter_title": "Filtry Jia Zhangke",
-              "camera_settings_live_photo_bitrate_desc": "Zwiększa przepływność (bitrate) wideo w Live Photo",
-              "camera_settings_live_photo_bitrate_title": "Wysoki bitrate Live Photo",
-              "camera_settings_live_photo_desc": "Włącza funkcję zdjęć Live Photo",
-              "camera_settings_live_photo_duration_desc": "Dostosowuje czas trwania klipu Live Photo",
-              "camera_settings_live_photo_duration_title": "Czas trwania Live Photo",
-              "camera_settings_live_photo_fov_desc": "Optymalizuje pole widzenia (FOV) zdjęć Live Photo",
-              "camera_settings_live_photo_fov_title": "Optymalizacja pola widzenia Live Photo",
-              "camera_settings_live_photo_title": "Zdjęcia Live Photo",
-              "camera_settings_macro_depth_fusion_desc": "Włącza łączenie głębi ostrości w trybie makro",
-              "camera_settings_macro_depth_fusion_title": "Łączenie głębi w makro",
-              "camera_settings_macro_tele_desc": "Pozwala trybowi makro korzystać z teleobiektywu",
-              "camera_settings_macro_tele_title": "Teleobiektyw w trybie makro",
-              "camera_settings_master_filter_desc": "Włącza filtry trybu Master",
-              "camera_settings_master_filter_title": "Filtry Master",
-              "camera_settings_master_mode_desc": "Włącza tryb Master 2.0",
-              "camera_settings_master_mode_title": "Nowy tryb Master 2.0",
-              "camera_settings_master_raw_max_desc": "Włącza format RAW MAX w trybie Master",
-              "camera_settings_master_raw_max_title": "Tryb Master RAW MAX",
-              "camera_settings_meishe_filter_desc": "Włącza serię filtrów Meishe",
-              "camera_settings_meishe_filter_title": "Filtry Meishe",
-              "camera_settings_mic_status_check_desc": "Włącza wykrywanie stanu mikrofonu i ostrzega o nieprawidłowościach",
-              "camera_settings_mic_status_check_title": "Wykrywanie stanu mikrofonu podczas nagrywania",
-              "camera_settings_motion_capture_desc": "Włącza tryb ruchu do uchwycenia szybko poruszających się obiektów",
-              "camera_settings_motion_capture_title": "Tryb ruchu (Action)",
-              "camera_settings_multi_frame_burst_shot_desc": "Włącza tryb szybkich zdjęć bez rozmycia ruchu",
-              "camera_settings_multi_frame_burst_shot_title": "Szybkie zdjęcia bez rozmycia",
-              "camera_settings_new_beauty_menu_desc": "Włącza nowe menu upiększania z klasycznymi i natywnymi presetami",
-              "camera_settings_new_beauty_menu_title": "Nowe menu upiększania",
-              "camera_settings_new_macro_mode_desc": "Włącza nowy interfejs trybu makro",
-              "camera_settings_new_macro_mode_title": "Nowy tryb makro",
-              "camera_settings_os15_new_filter_desc": "Włącza ekskluzywne filtry z ColorOS 15",
-              "camera_settings_os15_new_filter_title": "Filtry ColorOS 15",
-              "camera_settings_portrait_rear_flash_desc": "Włącza obsługę tylnej lampy błyskowej w trybie portretowym",
-              "camera_settings_portrait_rear_flash_title": "Tylna lampa w trybie portretowym",
-              "camera_settings_portrait_zoom_desc": "Włącza funkcję zoomu w trybie portretowym",
-              "camera_settings_portrait_zoom_title": "Zoom w trybie portretowym",
-              "camera_settings_preview_hdr_desc": "Włącza podgląd HDR na żywo.\n*Ostrzeżenie: wymaga instalacji pełnej wersji modułu dodatkowego, w przeciwnym razie aplikacja Aparat może się zamykać.",
-              "camera_settings_preview_hdr_title": "Podgląd HDR",
-              "camera_settings_quick_launch_desc": "Włącza szybkie uruchamianie aparatu podwójnym kliknięciem przycisku głośności",
-              "camera_settings_quick_launch_title": "Szybkie uruchamianie przyciskiem głośności",
-              "camera_settings_scale_focus_desc": "Włącza powiększenie ostrości w trybie Master",
-              "camera_settings_scale_focus_title": "Powiększenie ostrości w trybie Master",
-              "camera_settings_slow_video_480fps_desc": "Włącza nagrywanie zwolnionego tempa 480 kl./s obiektywem ultraszerokokątnym",
-              "camera_settings_slow_video_480fps_title": "Zwolnione tempo 480 kl./s (ultraszeroki)",
-              "camera_settings_soft_light_night_desc": "Włącza filtr miękkiego światła w trybie nocnym",
-              "camera_settings_soft_light_night_title": "Filtr miękkiego światła (Tryb nocny)",
-              "camera_settings_soft_light_photo_desc": "Włącza filtr miękkiego światła w trybie zdjęć",
-              "camera_settings_soft_light_photo_title": "Filtr miękkiego światła (Zdjęcia)",
-              "camera_settings_soft_light_pro_desc": "Włącza filtr miękkiego światła w trybie Master",
-              "camera_settings_soft_light_pro_title": "Filtr miękkiego światła (Tryb Master)",
-              "camera_settings_style_effect_desc": "Włącza presety parametrów i filtrów w trybie Master.\n*Uwaga: wymaga instalacji dowolnej wersji modułu dodatkowego.",
-              "camera_settings_style_effect_title": "Filtry i presety parametrów trybu Master",
-              "camera_settings_switch_lens_focal_length_desc": "Pozwala klikać przycisk zoomu, aby przełączać między kolejnymi ogniskowymi",
-              "camera_settings_switch_lens_focal_length_title": "Przełączanie ogniskowych kliknięciem zoomu",
-              "camera_settings_tele_sdsr_desc": "Włącza algorytm superwyraźnego teleobiektywu poprawiający jakość obrazu",
-              "camera_settings_tele_sdsr_title": "Algorytm teleobiektywu SDSR",
-              "camera_settings_title": "Aparat",
-              "camera_settings_tol_style_filter_desc": "Włącza filtry Światło i Cień (TOL)",
-              "camera_settings_tol_style_filter_title": "Filtry Światło i Cień",
-              "camera_settings_video_auto_fps_desc": "Włącza automatyczny klatkaż wideo",
-              "camera_settings_video_auto_fps_title": "Automatyczny klatkaż wideo",
-              "camera_settings_video_lock_lens_desc": "Pozwala zablokować bieżący obiektyw podczas nagrywania wideo, zapobiegając jego przełączaniu",
-              "camera_settings_video_lock_lens_title": "Blokada obiektywu podczas nagrywania",
-              "camera_settings_video_sound_focus_desc": "Skupia nagrywanie dźwięku na wybranym kierunku podczas filmowania",
-              "camera_settings_video_sound_focus_title": "Kierunkowe skupienie dźwięku",
-              "camera_settings_video_stop_sound_desc": "Odtwarza dźwięk natychmiast po zakończeniu nagrywania",
-              "camera_settings_video_stop_sound_title": "Natychmiastowy dźwięk po zakończeniu nagrania",
-              "camera_settings_vignette_grain_filter_desc": "Włącza filtry Winieta i Ziarno (Vignette Grain)",
-              "camera_settings_vignette_grain_filter_title": "Filtry Winieta i Ziarno",
-              "cancel": "Anuluj",
-              "config_message_card_title": "Wiadomość pliku konfiguracji",
-              "config_metadata_android_version": "Wersja Androida",
-              "config_metadata_device_model": "Model urządzenia",
-              "config_metadata_oplus_rom_version": "Wersja ColorOS",
-              "confirm": "Zatwierdź",
-              "dark_mode": "Tryb ciemny",
-              "dark_mode_description": "Używaj ciemnego motywu",
-              "default_value_disabled": "Domyślnie na urządzeniu: Wył.",
-              "default_value_enabled": "Domyślnie na urządzeniu: Wł.",
-              "default_value_unknown": "Domyślnie na urządzeniu: Nieznane, oczekiwanie na aktualizację Hooka",
-              "delete_failed": "Naprawa nie powiodła się",
-              "delete_libs_and_framework": "Napraw zamykanie aplikacji",
-              "delete_libs_and_framework_desc": "Jeśli występują błędy lub zamykanie aparatu, kliknij tutaj, aby wyczyścić zapisane ustawienia modułu, odinstalować moduł dodatkowy i wyczyścić dane aparatu",
-              "delete_success": "Naprawa zakończona sukcesem, uruchom ponownie telefon",
-              "device_info_card_title": "Informacje o urządzeniu źródłowym",
-              "export": "Eksportuj",
-              "export_config": "Eksportuj konfigurację",
-              "export_config_description": "Zapisz bieżącą konfigurację w folderze Pobrane",
-              "export_dialog_hint": "Komentarz (opcjonalnie)",
-              "export_dialog_message": "Możesz dodać krótką wiadomość do eksportowanej konfiguracji:",
-              "export_dialog_title": "Eksportuj konfigurację",
-              "export_failed_check_permission": "Eksport nie powiódł się, sprawdź uprawnienia",
-              "export_failed_with_reason": "Eksport nie powiódł się: %1$s",
-              "export_success_message": "Konfiguracja została wyeksportowana do:\n%1$s",
-              "export_success_title": "Eksport zakończony",
-              "export_time_label": "Czas eksportu",
-              "follow_system_dark_mode": "Zgodnie z motywem systemu",
-              "follow_system_dark_mode_description": "Automatycznie dopasuj tryb ciemny do ustawień systemu",
-              "gallery_settings_ai_besttake_desc": "Włącza funkcję Najlepsze ujęcie AI (wykrywanie i poprawa wyrazu twarzy)",
-              "gallery_settings_ai_besttake_title": "Najlepsze ujęcie AI",
-              "gallery_settings_ai_composition_desc": "Włącza inteligentne kadrowanie i sugestie kompozycji AI",
-              "gallery_settings_ai_composition_title": "Inteligentne kadrowanie AI",
-              "gallery_settings_ai_deblur_desc": "Włącza usuwanie rozmycia ruchu przez AI",
-              "gallery_settings_ai_deblur_title": "Wyostrzanie ruchu AI",
-              "gallery_settings_ai_dereflection_desc": "Włącza usuwanie odbić i odblasków przez AI",
-              "gallery_settings_ai_dereflection_title": "Usuwanie odblasków AI",
-              "gallery_settings_ai_eliminate_desc": "Włącza gumkę AI do inteligentnego usuwania zbędnych obiektów ze zdjęć",
-              "gallery_settings_ai_eliminate_title": "Gumka AI (Usuwanie obiektów)",
-              "gallery_settings_ai_quality_enhance_desc": "Włącza poprawę szczegółowości i jakości zdjęć przez AI",
-              "gallery_settings_ai_quality_enhance_title": "Poprawa jakości AI",
-              "gallery_settings_category_ai": "Funkcje AI",
-              "gallery_settings_category_edit": "Funkcje edycji",
-              "gallery_settings_lumo_watermark_desc": "Włącza znak wodny Lumo w Galerii i Aparacie (wymaga aplikacji Galeria OPPO)",
-              "gallery_settings_lumo_watermark_title": "Znak wodny Lumo",
-              "gallery_settings_olive_cover_proxdr_desc": "Pozwala zamienić okładkę lub wyeksportowane zdjęcie Live Photo z SDR na format ProXDR",
-              "gallery_settings_olive_cover_proxdr_title": "Okładka Live Photo w ProXDR",
-              "gallery_settings_title": "Galeria",
-              "import_config": "Importuj konfigurację",
-              "import_config_description": "Wczytaj konfigurację z pliku",
-              "import_confirm_button": "Potwierdź import",
-              "import_confirm_message": "Czy na pewno chcesz zaimportować ten plik konfiguracji? Spowoduje to nadpisanie obecnych ustawień.",
-              "import_confirm_title": "Potwierdź import",
-              "import_failed_message": "Nie udało się zaimportować pliku konfiguracji, sprawdź jego poprawność",
-              "import_failed_title": "Błąd importu",
-              "import_success_message": "Konfiguracja została pomyślnie zaimportowana i zastosowana",
-              "import_success_title": "Import zakończony",
-              "loading": "Ładowanie...",
-              "module_introduction_label": "Opis modułu",
-              "module_settings": "Moduł",
-              "module_update_checking": "Sprawdzanie aktualizacji modułu...",
-              "module_update_failed": "Nie udało się wywołać binarnego instalatora modułu (prawdopodobnie nie używasz oficjalnego Magisk/KernelSU). Podjęto próbę ręcznego wypakowania i zamontowania przez post-fs-data.sh.",
-              "module_update_ignore": "Wykryto, że Twoja metoda Root nie obsługuje automatycznej instalacji modułu dodatkowego. Podjęto próbę montowania przez post-fs-data.sh.",
-              "module_update_installing": "Próba automatycznej instalacji modułu dodatkowego...",
-              "module_update_reboot_message": "Czy uruchomić telefon ponownie teraz, aby zastosować aktualizację?",
-              "module_update_success": "Aktualizacja modułu zakończona sukcesem",
-              "module_update_title": "Aktualizacja modułu dodatkowego",
-              "need_root_for_export": "Eksport konfiguracji wymaga uprawnień ROOT",
-              "need_root_for_import": "Import konfiguracji wymaga uprawnień ROOT",
-              "no_root_access_message": "Ten moduł wymaga uprawnień ROOT do prawidłowego działania. Przyznaj uprawnienia ROOT i uruchom aplikację ponownie.",
-              "no_root_access_title": "Brak uprawnień ROOT",
-              "no_root_permission": "Brak uprawnień root",
-              "other_settings_category_other": "Inne funkcje",
-              "other_settings_no_settings": "Brak innych dostępnych ustawień",
-              "other_settings_title": "Inne ustawienia",
-              "reboot_delay": "Uruchom ponownie później",
-              "reboot_now": "Uruchom ponownie teraz",
-              "restart_camera_and_gallery": "Uruchom ponownie Aparat i Galerię",
-              "restart_camera_and_gallery_desc": "Zamyka procesy Aparatu i Galerii, aby zmiany natychmiast weszły w życie",
-              "restart_failed": "Nie udało się uruchomić ponownie",
-              "settings_saved": "Ustawienia zapisane",
-              "submodule_default_desc": "Używa domyślnej metody montowania menedżera Root (np. KSU OverlayFS, MKSU Magic Mount)",
-              "submodule_default_title": "Domyślna metoda menedżera Root",
-              "submodule_desc": "Po zainstalowaniu modułu dodatkowego możesz włączyć filtry trybu Master, presety parametrów oraz podgląd HDR",
-              "submodule_effectstyle_desc": "Zawiera wyłącznie niezbędne pliki dla presetów parametrów trybu Master oraz Live Photo w trybie Master (gałąź masterOlive)",
-              "submodule_effectstyle_title": "Zainstaluj wersję lekką (Lite)",
-              "submodule_hdr_desc": "Zawiera presety filtrów, Live Photo w trybie Master oraz podgląd HDR.\nInstalacja może powodować zamykanie aparatu – zalecane wyłącznie dla OnePlus 13.",
-              "submodule_hdr_title": "Zainstaluj wersję pełną",
-              "submodule_install_desc": "Hasło: 63q4\nPo kliknięciu opcji powyżej nastąpi przekierowanie do dysku w chmurze – pobierz paczkę i zainstaluj ją ręcznie w menedżerze Root.\nPo instalacji:\n1. W KSU wyłącz domyślną opcję odinstalowywania modułu;\n2. W Magisk wyłącz Hide/Sulist;\n3. W Shamiko przełącz tryb białej listy na czarną listę;\n4. Przyznaj uprawnienia Root dla Aparatu i Galerii.",
-              "submodule_install_title": "Instrukcja instalacji",
-              "submodule_mount_current": "Bieżąca metoda montowania",
-              "submodule_mountbind_desc": "Moduł użyje polecenia Mount --bind w skrypcie post-fs-data.sh (nie zastępuje plików, których nie ma w systemie)",
-              "submodule_mountbind_title": "Mount --bind",
-              "submodule_overlayfs_desc": "Moduł zbuduje nakładkę OverlayFS w skrypcie post-fs-data.sh (może powodować konflikty z innymi modułami)",
-              "submodule_overlayfs_title": "OverlayFS",
-              "submodule_switch_mount_desc": "Kliknij, aby przełączyć sposób montowania modułu dodatkowego i rozwiązać problemy z montowaniem w niektórych menedżerach",
-              "submodule_switch_mount_title": "Zmień metodę montowania modułu dodatkowego",
-              "submodule_title": "Zainstaluj moduł dodatkowy",
-              "telegram_channel_desc": "Oficjalny kanał OPlusCameraPro",
-              "unknown": "Nieznane",
-              "version_label": "Wersja",
-              "xposeddescription": "Rozszerzenie funkcji aparatu ColorOS / realmeUI"
-          }
+          out = []
 
-          for target in ["apk_dec/res/values/strings.xml", "apk_dec/res/values-pl/strings.xml"]:
-              os.makedirs(os.path.dirname(target), exist_ok=True)
-              tree = ET.parse("apk_dec/res/values/strings.xml")
-              root = tree.getroot()
-              for elem in root:
-                  if elem.tag == "string":
-                      key = elem.attrib.get("name")
-                      if key in pl_strings:
-                          elem.text = pl_strings[key]
-              tree.write(target, encoding="utf-8", xml_declaration=True)
+          for sfile in ["apk_dec/res/values/strings.xml", "apk_dec/res/values-zh/strings.xml"]:
+              if not os.path.isfile(sfile):
+                  continue
+              out.append(f"=== {sfile} ===")
+              for el in ET.parse(sfile).getroot():
+                  name = el.attrib.get("name", "")
+                  if name.startswith(("abc_", "m3_", "material_", "androidx_", "common_google_")):
+                      continue
+                  if el.tag == "string" and el.text:
+                      out.append(f"{name} = {el.text}")
+                  elif el.tag == "string-array":
+                      items = [i.text or "" for i in el.findall("item")]
+                      out.append(f"{name} [array] = {' | '.join(items)}")
 
-          print("Successfully translated all Lavender 2.2.00 strings to Polish!")
+          out.append("\n=== SMALI APP STRINGS ===")
+          seen = set()
+          for sf in sorted(glob.glob("apk_dec/smali*/com/tlsu/**/*.smali", recursive=True)):
+              with open(sf, "r", encoding="utf-8", errors="ignore") as f:
+                  for m in re.finditer(r'const-string [vp]\d+, "([^"\\\n]{2,180})"', f.read()):
+                      raw = m.group(1)
+                      try:
+                          decoded = raw.encode("utf-8").decode("unicode_escape")
+                      except Exception:
+                          decoded = raw
+                      decoded = decoded.strip()
+                      if decoded in seen or len(decoded) < 2:
+                          continue
+                      has_cjk = bool(re.search(r'[\u4e00-\u9fff]', decoded))
+                      is_en_ui = bool(re.search(r'[A-Za-z]{2,}', decoded)) and not any(
+                          x in decoded for x in ("android.", "com.", "oplus.", "oppo.", "Lcom/", "Ljava/", "SELECT ", "://", "_", "/")
+                      )
+                      if has_cjk or is_en_ui:
+                          seen.add(decoded)
+                          out.append(decoded)
+
+          with open("ui_strings.txt", "w", encoding="utf-8") as f:
+              f.write("\n".join(out))
+          print("Total clean lines:", len(out))
           EOF
 
-      - name: Rebuild and sign Lavender PL APK
-        run: |
-          java -jar tools_bin/apktool.jar b apk_dec -o unsigned.apk
-          zipalign -p 4 unsigned.apk aligned.apk
-          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          apksigner sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out Lavender-2.2.00-PL.apk aligned.apk
-          mkdir -p out_apk
-          cp Lavender-2.2.00-PL.apk out_apk/
-
-      - name: Upload Lavender PL APK
+      - name: Upload ui_strings.txt
         uses: actions/upload-artifact@v4
         with:
-          name: Lavender-2.2.00-PL
-          path: out_apk/Lavender-2.2.00-PL.apk
+          name: opcamerapro-3.1.22-ui-strings
+          path: ui_strings.txt
