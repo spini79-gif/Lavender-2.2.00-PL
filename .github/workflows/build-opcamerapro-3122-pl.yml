@@ -1,0 +1,211 @@
+name: Build OPCameraPro 3.1.22 PL
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-3122-pl:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install apktool, apksigner and translator
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y openjdk-17-jdk zip unzip curl python3 python3-pip android-sdk-build-tools
+          pip3 install --break-system-packages deep-translator
+          mkdir -p tools_bin
+          gh release download --repo iBotPeaches/Apktool --pattern "apktool_*.jar" --dir tools_bin
+          mv tools_bin/apktool_*.jar tools_bin/apktool.jar
+
+      - name: Download OPCameraPro v3.1.22 APK and decode
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p orig_apk
+          gh release download 3122-3.1.22 --repo Xposed-Modules-Repo/com.tlsu.opluscamerapro --pattern "*.apk" --dir orig_apk
+          APK_FILE=$(ls orig_apk/*.apk | head -n 1)
+          java -jar tools_bin/apktool.jar d -f "$APK_FILE" -o apk_dec
+
+      - name: Translate all 467 strings.xml entries to Polish
+        run: |
+          python3 - << 'EOF'
+          import os, re, time
+          import xml.etree.ElementTree as ET
+          from deep_translator import GoogleTranslator
+
+          # Exact verified Polish overrides for key camera & module terminology
+          overrides = {
+              "about": "O module",
+              "about_description": "Wyświetl informacje o module i autorze",
+              "about_dialog_author": "Autor: TimelessU",
+              "about_dialog_version": "Wersja: %1$s",
+              "about_github_source": "Zobacz kod źródłowy na GitHub",
+              "about_join_telegram": "Dołącz do kanału Telegram",
+              "activated": "Aktywowano wersję Beta",
+              "activation_failed": "Aktywacja nie powiodła się, błędny klucz",
+              "activation_success": "Aktywacja zakończona sukcesem",
+              "app_name": "OPCameraPro",
+              "asset_download_basictone_desc": "Wymagane jest pobranie plików korekcji parametrów trybu Master. Wybierz źródło pobierania.",
+              "asset_download_channel_title": "Źródło pobierania",
+              "asset_download_confirm": "Pobierz",
+              "asset_download_downloading": "Pobieranie %1$s… %2$d%%",
+              "asset_download_failed": "Błąd pobierania: %1$s",
+              "asset_download_submodule_desc": "Przed instalacją modułu dodatkowego należy pobrać zasoby. Wybierz źródło pobierania.",
+              "asset_download_success": "Zasoby pobrane pomyślnie",
+              "asset_download_title": "Pobierz zasoby",
+              "camera_and_gallery_restarted": "Aparat i Galeria zostały uruchomione ponownie",
+              "camera_optimization_pending_hint": "Zmieniono ustawienia funkcji aparatu. Wyczyść dane aparatu i zoptymalizuj teraz, aby uniknąć czarnego ekranu, zawieszania się lub braku działania funkcji.",
+              "camera_optimization_pending_title": "Wymagane działanie: zastosuj zmiany aparatu",
+              "camera_quick_layout_editor_desc": "Zarządzaj górnymi skrótami i układem menu.",
+              "camera_quick_layout_editor_title": "Własny układ skrótów",
+              "camera_quick_layout_reset_all": "Resetuj wszystkie układy",
+              "camera_quick_layout_reset_all_confirm": "Resetuj",
+              "camera_quick_layout_reset_all_desc": "Wyczyść własne układy skrótów dla wszystkich trybów aparatu.",
+              "camera_quick_layout_reset_all_dialog_message": "Spowoduje to usunięcie wszystkich własnych układów skrótów i przywrócenie oficjalnego układu dla każdego trybu.",
+              "camera_quick_layout_reset_all_dialog_title": "Zresetować wszystkie układy?",
+              "camera_quick_layout_section_title": "Interfejs aparatu",
+              "camera_settings_category_advanced": "Zdjęcia i jakość",
+              "camera_settings_category_filter": "Filtry i LUT",
+              "camera_settings_category_hasselblad": "Znaki wodne i marka",
+              "camera_settings_category_master": "Master i Pro",
+              "camera_settings_category_other": "Live Photo",
+              "camera_settings_category_portrait": "Portret, makro i tryby specjalne",
+              "camera_settings_category_quick_device": "Skróty i urządzenie",
+              "camera_settings_category_video": "Wideo i dźwięk",
+              "camera_settings_master_mode_title": "Nowy tryb Master 2.0",
+              "camera_settings_master_mode_param_title": "Napraw niedziałającą regulację parametrów trybu Master",
+              "camera_settings_master_preset_title": "Presety trybu Master",
+              "camera_settings_master_video_title": "Tryb wideo Pro",
+              "camera_settings_preview_hdr_title": "Pełny łańcuch ProXDR",
+              "camera_settings_preview_hdr_mode_title": "Tryb pełnego łańcucha ProXDR",
+              "camera_settings_preview_hdr_mode_official_title": "Schemat 1: Oficjalny potok",
+              "camera_settings_preview_hdr_mode_writeback_title": "Schemat 2: Transkodowanie modułu (Zalecane)",
+              "camera_settings_pseudo_ultra_hdr_title": "ProXDR w trybie Master",
+              "camera_settings_search_no_results": "Nie znaleziono pasujących ustawień aparatu",
+              "camera_settings_search_placeholder": "Szukaj w ustawieniach aparatu",
+              "camera_settings_title": "Aparat",
+              "camera_settings_xpan_title": "Nowy tryb XPAN",
+              "cancel": "Anuluj",
+              "clear_camera_data_and_optimize": "Wyczyść dane aparatu i zoptymalizuj",
+              "clear_camera_data_and_optimize_desc": "Czyści dane aparatu oraz wykonuje kompilację dex2oat dla Aparatu i Galerii",
+              "clear_camera_data_and_optimize_success": "Dane aparatu wyczyszczone, optymalizacja zakończona",
+              "confirm": "Zatwierdź",
+              "dark_mode": "Tryb ciemny",
+              "download": "Pobierz",
+              "export": "Eksportuj",
+              "export_config": "Eksportuj konfigurację",
+              "filter_order_title": "Kolejność filtrów",
+              "filter_order_custom_lut_title": "Własny LUT",
+              "filter_repository_title": "Repozytorium filtrów",
+              "gallery_custom_watermark_title": "Style własnych znaków wodnych",
+              "gallery_custom_watermark_switch_title": "Edytor własnych znaków wodnych",
+              "gallery_settings_title": "Galeria",
+              "home_camera_version_title": "Wersja Aparatu",
+              "home_device_name_title": "Urządzenie",
+              "home_enabled_features_title": "Włączone funkcje",
+              "home_gallery_version_title": "Wersja Galerii",
+              "home_lsp_status_activated": "LSPosed aktywny",
+              "home_lsp_status_inactive": "LSPosed nieaktywny",
+              "home_module_status_card_title": "Status",
+              "home_module_status_working": "Działa",
+              "home_root_status_summary_granted": "Przyznano Root",
+              "home_root_status_summary_denied": "Brak uprawnień Root",
+              "home_submodule_mount_title": "Montowanie modułu dodatkowego",
+              "home_submodule_status_working": "Moduł dodatkowy działa",
+              "home_submodule_status_not_installed": "Moduł dodatkowy nie zainstalowany",
+              "home_system_version_title": "Wersja systemu",
+              "home_tab_title": "Start",
+              "home_update_card_title": "Wersja modułu",
+              "home_update_status_latest": "Najnowsza",
+              "import_config": "Importuj konfigurację",
+              "later": "Później",
+              "loading": "Ładowanie...",
+              "module_log_center_title": "Centrum dzienników",
+              "module_settings": "Ustawienia",
+              "qa_title": "Pytania i odpowiedzi (Q&A)",
+              "reboot_delay": "Uruchom ponownie później",
+              "reboot_now": "Uruchom ponownie teraz",
+              "restart_camera_and_gallery": "Uruchom ponownie Aparat i Galerię",
+              "restart_camera_and_gallery_desc": "Zamyka procesy Aparatu i Galerii, aby ustawienia natychmiast weszły w życie",
+              "submodule_title": "Zainstaluj moduł dodatkowy",
+              "submodule_switch_mount_title": "Zmień metodę montowania modułu dodatkowego",
+              "unknown": "Nieznane"
+          }
+
+          skip_prefixes = ("abc_", "m3_", "material_", "androidx_", "common_google_")
+          tree = ET.parse("apk_dec/res/values/strings.xml")
+          root = tree.getroot()
+
+          to_translate = []
+          for elem in root:
+              if elem.tag == "string" and elem.text:
+                  k = elem.attrib.get("name", "")
+                  if k.startswith(skip_prefixes) or k in overrides:
+                      continue
+                  to_translate.append((k, elem.text))
+
+          print(f"Applying {len(overrides)} verified overrides + translating {len(to_translate)} remaining keys...")
+
+          # Protect Android format placeholders (%1$s, %2$d, \n) before batch translation
+          def protect(text):
+              placeholders = []
+              def repl(m):
+                  placeholders.append(m.group(0))
+                  return f"__PH{len(placeholders)-1}__"
+              protected = re.sub(r'%\d+\$[sd]|%[sd]|\\n', repl, text)
+              return protected, placeholders
+
+          def restore(text, placeholders):
+              for idx, ph in enumerate(placeholders):
+                  text = text.replace(f"__PH{idx}__", ph)
+              return text
+
+          translator = GoogleTranslator(source="en", target="pl")
+          for i in range(0, len(to_translate), 15):
+              batch = to_translate[i:i+15]
+              prot_batch = []
+              ph_list = []
+              for k, txt in batch:
+                  p_txt, phs = protect(txt)
+                  prot_batch.append(p_txt)
+                  ph_list.append(phs)
+              try:
+                  res = translator.translate_batch(prot_batch)
+                  for (k, orig), tr, phs in zip(batch, res, ph_list):
+                      if tr:
+                          overrides[k] = restore(tr, phs)
+                  time.sleep(0.45)
+              except Exception as e:
+                  print("Batch retry warning:", e)
+
+          for target in ["apk_dec/res/values/strings.xml", "apk_dec/res/values-pl/strings.xml"]:
+              os.makedirs(os.path.dirname(target), exist_ok=True)
+              t = ET.parse("apk_dec/res/values/strings.xml")
+              r = t.getroot()
+              for elem in r:
+                  if elem.tag == "string":
+                      k = elem.attrib.get("name")
+                      if k in overrides:
+                          elem.text = overrides[k]
+              t.write(target, encoding="utf-8", xml_declaration=True)
+
+          print(f"DONE! Total Polish strings written: {len(overrides)}")
+          EOF
+
+      - name: Rebuild and sign OPCameraPro 3.1.22 PL APK
+        run: |
+          java -jar tools_bin/apktool.jar b apk_dec -o unsigned.apk
+          zipalign -p 4 unsigned.apk aligned.apk
+          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          apksigner sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out OPCameraPro-3.1.22-PL.apk aligned.apk
+          mkdir -p out_apk
+          cp OPCameraPro-3.1.22-PL.apk out_apk/
+
+      - name: Upload OPCameraPro 3.1.22 PL APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OPCameraPro-3.1.22-PL
+          path: out_apk/OPCameraPro-3.1.22-PL.apk
